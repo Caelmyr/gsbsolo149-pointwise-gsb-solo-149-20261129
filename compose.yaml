@@ -1,0 +1,15 @@
+name: rakingledger-152
+services:
+  workbench:
+    build: .
+    image: rakingledger-relief:152
+    init: true
+    network_mode: bridge
+    ports:
+      - "127.0.0.1:${RAKINGLEDGER_PORT:-8193}:8080"
+    environment:
+      RAKINGLEDGER_DATA: /data
+    volumes:
+      - survey-evidence:/data
+volumes:
+  survey-evidence:
