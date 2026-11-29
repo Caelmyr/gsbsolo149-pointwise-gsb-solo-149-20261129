@@ -142,6 +142,19 @@ def known_operation(name):
     return TOOLS[name]
 
 
+# Operations owned by the grinding workbench rather than the generic measure
+# dispatch.  Both bind exactly two opposed raking-light captures.
+WORKBENCH_OPERATIONS = {"grind-plan": 2, "grind-verify": 2}
+
+
+def operation_capture_limits(name):
+    """Return (minimum, maximum) source captures for any saved operation."""
+    if isinstance(name, str) and name in WORKBENCH_OPERATIONS:
+        count = WORKBENCH_OPERATIONS[name]
+        return count, count
+    return known_operation(name).minimum, known_operation(name).maximum
+
+
 def compute(store, workspace_id, operation, capture_ids, parameters):
     tool = known_operation(operation)
     frame_ids = [

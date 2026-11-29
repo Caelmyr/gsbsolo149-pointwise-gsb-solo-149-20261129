@@ -12,7 +12,7 @@ import numpy as np
 
 from .frame import Scene, unpack_frame
 from .numeric_archive import check_headers
-from .operations import known_operation
+from .operations import operation_capture_limits
 from .store import FRAME_BLOB_LIMIT, RESULT_BLOB_LIMIT, BrokenEvidence, hash_data, json_text, reference_hash, unpack_arrays
 from .values import InputError, mapping, record_id, sequence, text_value
 
@@ -256,9 +256,9 @@ def _check_result_claim(claim, workspace_id, contents, captures):
     if report.get("workspace_id") != workspace_id or report.get("id") != result_id:
         raise InputError("The result does not identify its original survey.")
     operation = report.get("operation")
-    tool = known_operation(operation)
+    minimum, maximum = operation_capture_limits(operation)
     listed = report.get("captures")
-    frames = [record_id(value, "capture") for value in sequence(listed, "Result capture bindings", tool.minimum, tool.maximum)]
+    frames = [record_id(value, "capture") for value in sequence(listed, "Result capture bindings", minimum, maximum)]
     if claim.get("captures") != frames or len(set(frames)) != len(frames) or any(key not in captures for key in frames):
         raise InputError("An archived result does not refer to the declared capture list.")
     digests = [_binding(key, captures[key][0], captures[key][1]) for key in frames]

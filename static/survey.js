@@ -20,7 +20,7 @@ const palettes = {
   gray:"linear-gradient(90deg,#161719,#f8f8f8)",
   moss:"linear-gradient(90deg,#0a181a,#167053,#abc069,#f9efa7)",
 };
-const tabs = ["measure", "results", "exchange"];
+const tabs = ["measure", "grinding", "results", "exchange"];
 
 const fetchJSON = async (url, opts = {}) => {
   const response = await fetch(url, opts);
@@ -108,6 +108,7 @@ async function loadSurvey(id, selected) {
     updateFields();
   }
   await listFindings();
+  refreshGrindingCaptures();
   remember();
 }
 function remember() {
@@ -457,6 +458,7 @@ async function listFindings() {
   state.results = data.results;
   element("result-count").textContent = data.results.length || "";
   paintFindings();
+  refreshGrindingCaptures();
 }
 function paintFindings() {
   const choices = state.results.map(item => {
@@ -646,6 +648,241 @@ click("restore-exchange",async () => {
   await loadSurvey(data.survey.id);
   notice("Restored " + data.results + " findings for independent review.");
 });
+// --------------------------------------------------------------------------- //
+// Three-foot embossed-boss grinding workbench
+// --------------------------------------------------------------------------- //
+const grind = { retainers: [], lastPlan: null, lastParams: null };
+
+function grindNumber(id) {
+  const value = Number(element(id).value);
+  return Number.isFinite(value) ? value : 0;
+}
+
+function grindParams() {
+  return {
+    grid_rows: grindNumber("grind-rows"),
+    grid_columns: grindNumber("grind-cols"),
+    cell_pitch_px: grindNumber("grind-pitch"),
+    origin_x: grindNumber("grind-origin-x"),
+    origin_y: grindNumber("grind-origin-y"),
+    read_offset_x_px: grindNumber("grind-read-x"),
+    read_offset_y_px: grindNumber("grind-read-y"),
+    read_window_px: grindNumber("grind-read-w"),
+    minimum_response: grindNumber("grind-gate"),
+    minimum_read_coverage: grindNumber("grind-coverage"),
+    retainers: grind.retainers.map(item => ({ ...item })),
+  };
+}
+
+function grindPairIds(prefix) {
+  const left = element(prefix + "-left").value;
+  const right = element(prefix + "-right").value;
+  if (!left || !right) throw new Error("Choose both opposed raking-light captures.");
+  if (left === right) throw new Error("The left and right captures must be different.");
+  return [left, right];
+}
+
+function paintRetainers() {
+  const box = element("grind-retainers");
+  box.replaceChildren(...grind.retainers.map((item, index) => {
+    const chip = make("div", `(${item.grid_row}, ${item.grid_column}) ${item.name}`, "retainer-chip");
+    const drop = make("button", "Remove");
+    drop.type = "button";
+    drop.addEventListener("click", () => { grind.retainers.splice(index, 1); paintRetainers(); });
+    chip.append(drop);
+    return chip;
+  }));
+}
+
+function fillCaptureSelect(selectId, includeAll) {
+  const select = element(selectId);
+  const current = select.value;
+  const options = includeAll ? [option("", "Choose a capture")] : [];
+  select.replaceChildren(...options, ...state.captures.map(item => option(item.id, item.measurement.name)));
+  if (current) select.value = current;
+}
+
+function refreshGrindingCaptures() {
+  if (!state.survey) return;
+  fillCaptureSelect("grind-left", true);
+  fillCaptureSelect("grind-right", true);
+  fillCaptureSelect("verify-left", true);
+  fillCaptureSelect("verify-right", true);
+  const orderSelect = element("verify-order");
+  const prior = orderSelect.value;
+  const orders = state.results.filter(item => item.operation === "grind-plan");
+  orderSelect.replaceChildren(
+    option("", "Choose a saved order"),
+    ...orders.map(item => option(item.id, item.title + " · " + item.created_at.substring(11, 16)))
+  );
+  if (prior) orderSelect.value = prior;
+}
+
+function grindNotice(text, isError = false) {
+  const node = element("grind-notice");
+  node.textContent = text;
+  node.classList.toggle("error", isError);
+}
+
+function renderPlan(report) {
+  grind.lastPlan = report;
+  const plan = report.plan;
+  const stats = report.statistics;
+  const summary = element("grind-summary");
+  summary.replaceChildren();
+  const metricWrap = make("div", undefined, "metrics");
+  for (const [name, value] of Object.entries(stats)) {
+    const metric = make("div", undefined, "metric");
+    metric.append(make("strong", valueLabel(value)), make("small", itemLabel(name)));
+    metricWrap.append(metric);
+  }
+  summary.append(metricWrap);
+
+  const banner = make("p", plan.feasible
+    ? "Exact-cover order ready. No boss is ground twice; flat and unmeasured cells are never touched."
+    : "The plate cannot be exactly covered — no order will be issued.",
+    plan.feasible ? "ok-line" : "error-line");
+  summary.append(banner);
+  if (plan.retained_names.length) {
+    summary.append(make("p", "Retained originals: " + plan.retained_names.join(", "), "ok-line"));
+  }
+  if (plan.lost_retainer_names.length) {
+    summary.append(make("p", "Original specimen lost: " + plan.lost_retainer_names.join(", "), "warn-line"));
+  }
+
+  const passBox = element("grind-passes");
+  if (!plan.passes.length) {
+    passBox.replaceChildren(make("p", "No grinding passes."));
+    return;
+  }
+  const table = make("table");
+  const header = make("tr");
+  header.append(...["Pass", "Centre (row, col)", "Locked orientation", "Empty corner", "Bosses ground"].map(h => make("th", h)));
+  table.append(header);
+  plan.passes.forEach((item, index) => {
+    const tr = make("tr");
+    tr.append(
+      make("td", String(index + 1)),
+      make("td", `${item.grid_row}, ${item.grid_column}`),
+      make("td", item.orientation),
+      make("td", item.empty_corner.join(", ")),
+      make("td", item.feet.map(foot => foot.join(",")).join("  |  ")),
+    );
+    table.append(tr);
+  });
+  passBox.replaceChildren(table);
+}
+
+async function runGrindPreview(save) {
+  if (!state.survey) throw new Error("Open a survey first.");
+  const body = { captures: grindPairIds("grind"), params: grindParams(), save };
+  grindNotice(save ? "Issuing order…" : "Reading bosses…");
+  const data = await fetchJSON(surveyURL("grinding/plan"), json(body));
+  renderPlan(data.report);
+  if (save) {
+    grindNotice("Grinding order saved as a finding.");
+    await listFindings();
+    refreshGrindingCaptures();
+  } else {
+    grindNotice(data.report.plan.feasible ? "Preview complete." : "No order issued for this layout.");
+  }
+}
+
+function renderVerification(report) {
+  const box = element("verify-summary");
+  box.replaceChildren();
+  const stats = report.statistics;
+  const wrap = make("div", undefined, "metrics");
+  for (const [name, value] of Object.entries(stats)) {
+    const metric = make("div", undefined, "metric");
+    metric.append(make("strong", valueLabel(value)), make("small", itemLabel(name)));
+    wrap.append(metric);
+  }
+  box.append(wrap);
+  const banner = make("p", report.decision.reason, stats.verification_clean ? "ok-line" : "error-line");
+  box.append(banner);
+  const issueBlock = (title, cells, cls) => {
+    const head = make("h4", `${title} (${cells.length})`);
+    box.append(head);
+    if (!cells.length) { box.append(make("p", "None", "ok-line")); return; }
+    const list = make("ul", undefined, cls);
+    const byCell = new Map(report.bosses.map(b => [`${b.grid_row},${b.grid_column}`, b]));
+    for (const [r, c] of cells) {
+      const detail = byCell.get(`${r},${c}`) || {};
+      list.append(make("li", `(${r}, ${c}) ${detail.retainer_name || ""} — ${detail.reason || ""}`));
+    }
+    box.append(list);
+  };
+  issueBlock("Misground", report.issues.misground, "error-list");
+  issueBlock("Missed", report.issues.missed, "warn-list");
+  issueBlock("Unreadable", report.issues.unreadable, "warn-list");
+}
+
+async function runGrindVerify() {
+  if (!state.survey) throw new Error("Open a survey first.");
+  const orderId = element("verify-order").value;
+  if (!orderId) throw new Error("Select the saved grinding order to verify.");
+  const body = {
+    result_id: orderId,
+    captures: grindPairIds("verify"),
+    flat_band_low: grindNumber("flat-band-low"),
+    flat_band_high: grindNumber("flat-band-high"),
+  };
+  grindNotice("Verifying trial grind…");
+  const data = await fetchJSON(surveyURL("grinding/verify"), json(body));
+  renderVerification(data.report);
+  await listFindings();
+  refreshGrindingCaptures();
+  grindNotice("Trial grind verification saved.");
+}
+
+function applyBossDemoParameters(params) {
+  element("grind-rows").value = params.grid_rows;
+  element("grind-cols").value = params.grid_columns;
+  element("grind-pitch").value = params.cell_pitch_px;
+  element("grind-origin-x").value = params.origin_x;
+  element("grind-origin-y").value = params.origin_y;
+  element("grind-read-x").value = params.read_offset_x_px;
+  element("grind-read-y").value = params.read_offset_y_px;
+  element("grind-read-w").value = params.read_window_px;
+  element("grind-gate").value = params.minimum_response;
+  element("grind-coverage").value = params.minimum_read_coverage;
+  grind.retainers = params.retainers.map(item => ({ ...item }));
+  paintRetainers();
+}
+
+click("open-boss-demo", async () => {
+  grindNotice("Opening embossed boss plate…");
+  const data = await fetchJSON("/api/workspaces/boss-demo", json({}));
+  await listSurveys();
+  await loadSurvey(data.id);
+  applyBossDemoParameters(data.grid_parameters);
+  showTab("grinding");
+  refreshGrindingCaptures();
+  // Preselect the original opposed pair by their names.
+  const byName = name => state.captures.find(c => c.measurement.name.includes(name))?.id || "";
+  element("grind-left").value = byName("Left light 180° original");
+  element("grind-right").value = byName("Right light 0° original");
+  element("verify-left").value = byName("Left light 180° after");
+  element("verify-right").value = byName("Right light 0° after");
+  grindNotice("Boss plate ready. Preview the order, save it, then verify the trial grind.");
+});
+click("add-retainer", () => {
+  const row = Number(element("retainer-row").value);
+  const col = Number(element("retainer-col").value);
+  const name = element("retainer-name").value.trim();
+  if (!Number.isInteger(row) || !Number.isInteger(col) || !name) throw new Error("Enter retainer row, column and name.");
+  if (grind.retainers.some(item => item.grid_row === row && item.grid_column === col)) {
+    throw new Error("That boss already has a retainer name.");
+  }
+  grind.retainers.push({ grid_row: row, grid_column: col, name });
+  element("retainer-row").value = ""; element("retainer-col").value = ""; element("retainer-name").value = "";
+  paintRetainers();
+});
+click("grind-preview", () => runGrindPreview(false));
+click("grind-save", () => runGrindPreview(true));
+click("grind-verify", runGrindVerify);
+
 async function boot() {
   const toolData = await fetchJSON("/api/tools");
   setTools(toolData.tools);

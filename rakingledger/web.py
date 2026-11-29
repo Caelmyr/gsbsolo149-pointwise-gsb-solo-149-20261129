@@ -11,6 +11,9 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from .archive import create_exchange, public_check, verify_exchange
 from .demo import TRAINING_LABEL, TRAINING_SOURCE, survey_frames
+from .boss_demo import (
+    BOSS_LABEL, BOSS_SOURCE, boss_plate_frames, grid_parameters as boss_grid_parameters,
+)
 from .export import capture_uploads, encoded_csv, fields_for, graphic, grid_csv
 from .frame import Scene, from_upload
 from .fieldreport import field_sheets
@@ -24,6 +27,7 @@ from .reviews import change_status, review_directory
 from .spot_sheet import contact_sheet, replay_spots
 from .store import BrokenEvidence, MissingRecord, StaleRecord, WorkspaceStore
 from .values import InputError, boolean, integer, mapping, sequence, text_value
+from .workbench_service import build_plan, issue_order, reproduce_workbench, verify_order
 
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
@@ -124,6 +128,18 @@ def create_app(data_root=None):
         workspace = store.create_demo(TRAINING_SOURCE, TRAINING_LABEL, "Synthetic embossed and cut metal test coupon", survey_frames())
         return jsonify(workspace)
 
+    @app.post("/api/workspaces/boss-demo")
+    def boss_demo():
+        before, after = boss_plate_frames()
+        workspace = store.create_demo(
+            BOSS_SOURCE, BOSS_LABEL, "Synthetic embossed square-boss grinding coupon", before + after
+        )
+        return jsonify(workspace | {"grid_parameters": boss_grid_parameters()})
+
+    @app.get("/api/boss-demo/grid-parameters")
+    def boss_demo_parameters():
+        return jsonify(grid_parameters=boss_grid_parameters())
+
     @app.get("/api/workspaces/<workspace_id>")
     def workspace_read(workspace_id):
         overview = store.find_workspace(workspace_id)
@@ -212,6 +228,23 @@ def create_app(data_root=None):
             return jsonify(result.public()), 201
         return jsonify(operation=operation, report=report, params=params)
 
+    @app.post("/api/workspaces/<workspace_id>/grinding/plan")
+    def grinding_plan(workspace_id):
+        store.find_workspace(workspace_id)
+        data = payload()
+        save = boolean(data.get("save", False), "Save result")
+        if save:
+            result, report = issue_order(store, workspace_id, data)
+            return jsonify(result.public()), 201
+        _, _, report, _, _, _, _ = build_plan(store, workspace_id, data)
+        return jsonify(operation="grind-plan", report=report)
+
+    @app.post("/api/workspaces/<workspace_id>/grinding/verify")
+    def grinding_verify(workspace_id):
+        store.find_workspace(workspace_id)
+        result, report = verify_order(store, workspace_id, payload())
+        return jsonify(result.public()), 201
+
     @app.get("/api/workspaces/<workspace_id>/results")
     def evidence_list(workspace_id):
         return jsonify(results=store.list_results(workspace_id))
@@ -244,7 +277,10 @@ def create_app(data_root=None):
 
     @app.post("/api/results/<result_id>/reproduce")
     def evidence_reproduce(result_id):
-        return jsonify(reproduce(store, store.find_result(result_id)))
+        result = store.find_result(result_id)
+        if result.operation in ("grind-plan", "grind-verify"):
+            return jsonify(reproduce_workbench(store, result))
+        return jsonify(reproduce(store, result))
 
     @app.post("/api/results/<result_id>/review")
     def evidence_review(result_id):

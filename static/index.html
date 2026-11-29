@@ -18,6 +18,7 @@
     <div class="mast-actions">
       <button id="new-survey">New survey</button>
       <button id="open-demo" class="primary">Open plate RL-08</button>
+      <button id="open-boss-demo">Open boss plate RL-14</button>
     </div>
   </header>
   <main class="workspace">
@@ -38,6 +39,7 @@
     <div class="centre">
       <nav class="tabs" aria-label="Workbench views">
         <button id="measure-tab" aria-current="page">Measure</button>
+        <button id="grinding-tab">Grinding orders</button>
         <button id="results-tab">Saved findings <span id="result-count"></span></button>
         <button id="exchange-tab">Exchange</button>
       </nav>
@@ -64,6 +66,60 @@
         <div class="measure-note">
           <div><span id="drawing-instructions"></span><span id="marks-status"></span></div>
           <p id="point-reading"></p>
+        </div>
+      </section>
+      <section id="grinding-panel" hidden>
+        <section class="section-head">
+          <h2>Three-foot grinding workbench</h2>
+          <p>Read the fixed right-bevel points from a left/right raking pair, plan an exact-cover order, then verify a trial grind at the same points.</p>
+        </section>
+        <div class="grind-grid">
+          <div class="grind-card">
+            <h3>1 · Opposed raking-light pair</h3>
+            <label>Left raking photo (180°)<select id="grind-left"></select></label>
+            <label>Right raking photo (0°)<select id="grind-right"></select></label>
+            <h3>2 · Boss grid and fixed reading point</h3>
+            <div class="form-columns">
+              <label>Grid rows<input id="grind-rows" type="number" min="1" max="64" value="4"></label>
+              <label>Grid columns<input id="grind-cols" type="number" min="1" max="64" value="6"></label>
+              <label>Cell pitch (px)<input id="grind-pitch" type="number" step="any" value="44"></label>
+              <label>Origin x (px)<input id="grind-origin-x" type="number" step="any" value="18"></label>
+              <label>Origin y (px)<input id="grind-origin-y" type="number" step="any" value="18"></label>
+              <label>Read offset x (px)<input id="grind-read-x" type="number" step="any" value="11"></label>
+              <label>Read offset y (px)<input id="grind-read-y" type="number" step="any" value="0"></label>
+              <label>Read window (px)<input id="grind-read-w" type="number" step="any" value="9"></label>
+              <label>Positive response gate<input id="grind-gate" type="number" step="any" value="0.11"></label>
+              <label>Min read coverage<input id="grind-coverage" type="number" step="any" value="0.8"></label>
+            </div>
+            <h3>Named retainer bosses</h3>
+            <div id="grind-retainers" class="retainer-list"></div>
+            <div class="form-columns">
+              <label>Retainer row<input id="retainer-row" type="number" min="0" max="63"></label>
+              <label>Retainer column<input id="retainer-col" type="number" min="0" max="63"></label>
+              <label>Name<input id="retainer-name" maxlength="60" placeholder="ANVIL-A"></label>
+            </div>
+            <button id="add-retainer" type="button">Add retainer</button>
+            <div class="tool-actions">
+              <button id="grind-preview" class="primary">Preview order</button>
+              <button id="grind-save">Save finding (issue order)</button>
+            </div>
+            <p id="grind-notice" class="grind-notice" aria-live="polite"></p>
+          </div>
+          <div class="grind-card">
+            <h3>Planned order</h3>
+            <div id="grind-summary"></div>
+            <div id="grind-passes"></div>
+            <h3>3 · Verify trial grind</h3>
+            <label>Saved grinding order<select id="verify-order"></select></label>
+            <label>Trial left raking photo<select id="verify-left"></select></label>
+            <label>Trial right raking photo<select id="verify-right"></select></label>
+            <div class="form-columns">
+              <label>Flat band low<input id="flat-band-low" type="number" step="any" value="-0.08"></label>
+              <label>Flat band high<input id="flat-band-high" type="number" step="any" value="0.08"></label>
+            </div>
+            <button id="grind-verify" type="button" class="primary">Verify trial grind</button>
+            <div id="verify-summary"></div>
+          </div>
         </div>
       </section>
       <section id="results-panel" hidden>
